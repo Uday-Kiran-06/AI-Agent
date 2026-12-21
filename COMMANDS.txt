@@ -1,0 +1,93 @@
+================================================================
+TWIGGY GENIE — RUNNING & TESTING COMMANDS (Windows PowerShell)
+================================================================
+
+1. GO TO PROJECT DIRECTORY
+----------------------------------------------------------------
+cd c:\Users\ASUS\.gemini\antigravity\scratch\twiggy-genie
+
+
+2. FIRST-TIME SETUP & SEED OFFICIAL DATASET
+----------------------------------------------------------------
+pnpm.cmd install
+pnpm.cmd db:generate
+pnpm.cmd db:seed
+
+
+3. START LOCAL SERVERS (Web :3000 + API & MCP :4000)
+----------------------------------------------------------------
+pnpm.cmd dev
+
+# Or run separately in two terminals:
+# Terminal 1 (Backend API + MCP): pnpm.cmd dev:server
+# Terminal 2 (Next.js Frontend):  pnpm.cmd dev:web
+
+# URLs:
+#   Web App:    http://localhost:3000
+#   API Health: http://localhost:4000/api/health
+#   MCP Server: http://localhost:4000/mcp
+
+
+4. DEMO LOGIN CREDENTIALS (Password: password123)
+----------------------------------------------------------------
+- aarav@twiggy.in  (Veg, No Peanuts, Bengaluru, Budget ₹500)
+- diya@twiggy.in   (Jain, Mumbai, Budget ₹450)
+- kabir@twiggy.in  (Non-Veg, No Shellfish, Hyderabad, Budget ₹700)
+
+
+5. TEST /api/eval/token AND /mcp IN POWERSHELL
+----------------------------------------------------------------
+# Step 1: Get a Bearer token
+$tok = (Invoke-RestMethod -Method Post -Uri "http://localhost:4000/api/eval/token" `
+  -ContentType "application/json" `
+  -Body '{"diet":"veg","allergens":["peanuts"],"city":"Bengaluru","budget":500}').token
+
+# Step 2: Initialize MCP session
+$init = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "http://localhost:4000/mcp" `
+  -Headers @{ Authorization = "Bearer $tok"; Accept = "application/json, text/event-stream" } `
+  -ContentType "application/json" `
+  -Body '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ps-test","version":"1.0.0"}}}'
+$sid = $init.Headers["mcp-session-id"]
+
+# Step 3: List all 13 MCP tools
+Invoke-RestMethod -Method Post -Uri "http://localhost:4000/mcp" `
+  -Headers @{ Authorization = "Bearer $tok"; "mcp-session-id" = $sid; Accept = "application/json, text/event-stream" } `
+  -ContentType "application/json" `
+  -Body '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+
+# Step 4: Call search_restaurants over MCP
+Invoke-RestMethod -Method Post -Uri "http://localhost:4000/mcp" `
+  -Headers @{ Authorization = "Bearer $tok"; "mcp-session-id" = $sid; Accept = "application/json, text/event-stream" } `
+  -ContentType "application/json" `
+  -Body '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_restaurants","arguments":{"city":"Bengaluru","max_price_inr":300,"spice_level":"spicy","limit":3}}}'
+
+
+6. RUN MCP INSPECTOR (Optional GUI)
+----------------------------------------------------------------
+npx.cmd @modelcontextprotocol/inspector
+# Transport: Streamable HTTP
+# URL:       http://localhost:4000/mcp
+# Header:    Authorization: Bearer <your_token>
+
+
+7. TESTS, TYPECHECK, EVALS & PRODUCTION BUILD
+----------------------------------------------------------------
+pnpm.cmd typecheck
+pnpm.cmd test
+pnpm.cmd eval
+pnpm.cmd --filter @twiggy/web build
+
+
+8. PRODUCTION DEPLOYMENT (Supabase/Neon + Render/Railway + Vercel)
+----------------------------------------------------------------
+# Database (run once with production DATABASE_URL and USE_PGLITE=false):
+pnpm.cmd --filter @twiggy/database migrate:deploy
+pnpm.cmd db:seed
+
+# Backend (Render / Railway):
+#   Build: pnpm install && pnpm db:generate && pnpm --filter @twiggy/config --filter @twiggy/shared --filter @twiggy/contracts --filter @twiggy/database --filter @twiggy/server build
+#   Start: pnpm --filter @twiggy/server start
+
+# Frontend (Vercel):
+#   Root Directory: apps/web
+#   Env Var: NEXT_PUBLIC_SERVER_URL=https://<your-backend-url>

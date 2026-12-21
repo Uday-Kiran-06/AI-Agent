@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.next/
+.vercel/
+*.tsbuildinfo
+.env
+.env*.local
+data/*.db
+data/*.db-wal
+data/*.db-shm
+**/pglite/
+**/pglite.bak/
+package-lock.json
