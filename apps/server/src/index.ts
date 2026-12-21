@@ -17,7 +17,7 @@ import {
 } from './middleware/requestContext.js';
 import { startOrderSimulatorWorker, stopOrderSimulatorWorker } from './orders/orderSimulator.js';
 
-export async function createServerApp(options?: { mcpBaseUrl?: string }) {
+export async function createServerApp(options?: { mcpBaseUrl?: string }): Promise<express.Express> {
   const cfg = getConfig();
   await getPrisma();
   const cwd = process.cwd();
