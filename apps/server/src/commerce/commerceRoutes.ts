@@ -84,7 +84,7 @@ export function mountCommerceRoutes(app: Express) {
     }
   });
 
-  // Contextual Recommendations (Time-of-day + Optional Weather Adapter + Preferences)
+  // Contextual Recommendations (Time-of-day + Live Weather + Preferences + Usual Order)
   app.get('/api/recommendations', requireAuth, async (req, res) => {
     try {
       const hour = new Date().getHours();
@@ -96,6 +96,24 @@ export function mountCommerceRoutes(app: Express) {
           : hour >= 16 && hour < 19
           ? 'snack'
           : 'dinner';
+
+      const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
+        Bengaluru: { lat: 12.9716, lng: 77.5946 },
+        Mumbai: { lat: 19.076, lng: 72.8777 },
+        Delhi: { lat: 28.6139, lng: 77.209 },
+        Hyderabad: { lat: 17.385, lng: 78.4867 },
+        Chennai: { lat: 13.0827, lng: 80.2707 },
+        Pune: { lat: 18.5204, lng: 73.8567 },
+      };
+
+      const wmoToCondition = (code: number): string => {
+        if (code === 0) return 'Clear';
+        if (code <= 3) return 'Partly Cloudy';
+        if (code <= 48) return 'Foggy';
+        if (code <= 67 || (code >= 80 && code <= 82)) return 'Rainy';
+        if (code >= 95) return 'Thunderstorm';
+        return 'Cloudy';
+      };
 
       let weather: { available: boolean; condition?: string; tempC?: number } = { available: false };
       const weatherKey = getConfig().WEATHER_API_KEY;
@@ -110,7 +128,7 @@ export function mountCommerceRoutes(app: Express) {
             weather = {
               available: true,
               condition: wData.weather?.[0]?.main,
-              tempC: wData.main?.temp,
+              tempC: wData.main?.temp !== undefined ? Math.round(wData.main.temp) : undefined,
             };
           }
         } catch {
@@ -118,15 +136,78 @@ export function mountCommerceRoutes(app: Express) {
         }
       }
 
+      if (!weather.available) {
+        const coords = CITY_COORDS[req.user!.city] ?? CITY_COORDS.Bengaluru;
+        try {
+          const omRes = await fetch(
+            `https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lng}&current=temperature_2m,weather_code`,
+            { signal: AbortSignal.timeout(2500) }
+          );
+          if (omRes.ok) {
+            const omData = (await omRes.json()) as {
+              current?: { temperature_2m?: number; weather_code?: number };
+            };
+            if (omData.current?.temperature_2m !== undefined) {
+              weather = {
+                available: true,
+                tempC: Math.round(omData.current.temperature_2m),
+                condition: wmoToCondition(omData.current.weather_code ?? 0),
+              };
+            }
+          }
+        } catch {
+          weather = { available: false };
+        }
+      }
+
+      const isRainy = weather.condition === 'Rainy' || weather.condition === 'Thunderstorm';
+      const isHot = (weather.tempC ?? 25) >= 31;
+      const cravingTip = isRainy
+        ? `Rainy ${period} in ${req.user!.city} — warm comfort food hits best`
+        : isHot
+        ? `Warm ${weather.tempC}°C in ${req.user!.city} — try something refreshing or light`
+        : `${period.charAt(0).toUpperCase() + period.slice(1)} pick in ${req.user!.city}`;
+      const suggestedPrompt = isRainy
+        ? 'Order hot spicy snacks or chai under ₹300'
+        : isHot && period === 'snack'
+        ? 'Order cold coffee or ice cream under ₹250'
+        : period === 'breakfast'
+        ? 'Order dosa or idli for breakfast under ₹250'
+        : period === 'lunch'
+        ? 'Order a quick lunch meal under ₹350'
+        : period === 'snack'
+        ? 'Order evening snacks under ₹250'
+        : 'Order dinner under ₹400';
+
       const restaurants = await searchRestaurants(req.user!, {
         city: req.user!.city,
         limit: 6,
       });
       const prefs = await getUserPreferences(req.user!);
 
+      const prisma = await getPrisma();
+      const recentOrder = await prisma.order.findFirst({
+        where: { userId: req.user!.id, status: { not: 'CANCELLED' } },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          items: { take: 1, select: { dishName: true, pricePaise: true } },
+        },
+      });
+      const usualOrder =
+        recentOrder && recentOrder.items[0]
+          ? {
+              restaurantName: recentOrder.restaurantName,
+              dishName: recentOrder.items[0].dishName,
+              priceInr: Math.round(recentOrder.items[0].pricePaise / 100),
+            }
+          : null;
+
       res.json({
         period,
         weather,
+        cravingTip,
+        suggestedPrompt,
+        usualOrder,
         preferences: prefs,
         restaurants,
       });

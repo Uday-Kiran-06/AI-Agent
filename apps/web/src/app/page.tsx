@@ -4,12 +4,16 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
   ChevronDown,
+  Clock,
+  CloudSun,
   MapPin,
   Mic,
   MicOff,
+  RotateCcw,
   Send,
   ShieldAlert,
   Sparkles,
+  Truck,
   Volume2,
   VolumeX,
   Wrench,
@@ -47,6 +51,30 @@ interface UserMe {
   allergens: string[];
   defaultBudgetPaise: number;
 }
+
+interface RecommendationsData {
+  period: string;
+  weather: { available: boolean; condition?: string; tempC?: number };
+  cravingTip?: string;
+  suggestedPrompt?: string;
+  usualOrder?: { restaurantName: string; dishName: string; priceInr: number } | null;
+  preferences?: {
+    preferredCuisines?: string[];
+    preferredSpice?: string | null;
+    learnedPreferences?: Array<{ key: string; value: string; weight: number }>;
+  };
+}
+
+interface ActiveOrderItem {
+  id: string;
+  orderNumber: string;
+  status: string;
+  etaMinutes: number;
+  restaurantName: string;
+  totalInr: number;
+}
+
+const ORDER_STAGES = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
 
 const SUGGESTED_PROMPTS = [
   'Order something spicy under ₹300 that arrives in 30 minutes',
@@ -116,6 +144,26 @@ export default function GenieWorkspacePage() {
     retry: false,
   });
 
+  const { data: recData } = useQuery({
+    queryKey: ['recommendations', token, meData?.user?.city],
+    queryFn: () => apiFetch<RecommendationsData>('/api/recommendations'),
+    enabled: Boolean(token),
+    staleTime: 120_000,
+    retry: false,
+  });
+
+  const { data: ordersData } = useQuery({
+    queryKey: ['orders', token],
+    queryFn: () => apiFetch<{ orders: ActiveOrderItem[] }>('/api/orders'),
+    enabled: Boolean(token),
+    retry: false,
+  });
+
+  const activeOrder =
+    ordersData?.orders?.find((o) =>
+      ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY'].includes(o.status)
+    ) ?? null;
+
   const user = meData?.user ?? null;
 
   // Live SSE order tracking pushed into chat
@@ -137,6 +185,8 @@ export default function GenieWorkspacePage() {
         { id: makeMsgId('sse'), role: 'assistant', content: text },
       ]);
       setLiveToast(`${ord.orderNumber}: ${ord.status}`);
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['recommendations'] });
       setTimeout(() => setLiveToast(null), 5000);
     });
     return () => es.close();
@@ -217,6 +267,8 @@ export default function GenieWorkspacePage() {
           )
         );
         await qc.invalidateQueries({ queryKey: ['cart'] });
+        await qc.invalidateQueries({ queryKey: ['orders'] });
+        await qc.invalidateQueries({ queryKey: ['recommendations'] });
         return;
       }
 
@@ -264,6 +316,8 @@ export default function GenieWorkspacePage() {
               )
             );
             await qc.invalidateQueries({ queryKey: ['cart'] });
+            await qc.invalidateQueries({ queryKey: ['orders'] });
+            await qc.invalidateQueries({ queryKey: ['recommendations'] });
             if (ttsEnabled && 'speechSynthesis' in window) {
               const utt = new SpeechSynthesisUtterance(
                 String(payload.reply).replace(/\*\*/g, '')
@@ -449,6 +503,102 @@ export default function GenieWorkspacePage() {
           <button onClick={() => setLiveToast(null)} className="underline ml-2">
             Dismiss
           </button>
+        </div>
+      )}
+
+      {/* Feature 1 & 5: Live Weather + Time-of-Day + Order My Usual + Taste Memory Bar */}
+      {token && recData && (
+        <div className="mx-4 mt-3 px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text)]">
+            <CloudSun className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+            {recData.weather.available
+              ? `${recData.weather.tempC}°C ${recData.weather.condition}`
+              : recData.period.toUpperCase()}
+          </span>
+          {recData.cravingTip && (
+            <span className="text-[var(--text-muted)] hidden sm:inline">• {recData.cravingTip}</span>
+          )}
+          {recData.suggestedPrompt && (
+            <button
+              onClick={() => sendMessage(recData.suggestedPrompt!)}
+              disabled={sending}
+              className="px-2.5 py-0.5 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] font-semibold hover:bg-[var(--brand)]/20 cursor-pointer"
+            >
+              Try: {recData.suggestedPrompt}
+            </button>
+          )}
+          {recData.usualOrder && (
+            <button
+              onClick={() =>
+                sendMessage(
+                  `Order my usual: ${recData.usualOrder!.dishName} from ${recData.usualOrder!.restaurantName}`
+                )
+              }
+              disabled={sending}
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-semibold hover:bg-emerald-500/20 cursor-pointer"
+              title={`Reorder ${recData.usualOrder.dishName} (₹${recData.usualOrder.priceInr})`}
+            >
+              <RotateCcw className="w-3 h-3" />
+              Usual: {recData.usualOrder.dishName}
+            </button>
+          )}
+          {recData.preferences?.learnedPreferences
+            ?.filter((p) => p.key === 'cuisine')
+            .slice(0, 2)
+            .map((p) => (
+              <span
+                key={`${p.key}_${p.value}`}
+                className="px-2 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[11px] text-[var(--text-muted)]"
+              >
+                Loves {p.value}
+              </span>
+            ))}
+        </div>
+      )}
+
+      {/* Feature 4: In-Chat Live Order Tracker Banner */}
+      {token && activeOrder && (
+        <div className="mx-4 mt-2.5 p-3 rounded-xl bg-[var(--surface)] border border-[var(--brand)]/30 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <Truck className="w-4 h-4 text-[var(--brand)] shrink-0" />
+              <span>
+                {activeOrder.orderNumber} • {activeOrder.restaurantName}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[var(--brand)]/10 text-[var(--brand)] font-bold">
+                {activeOrder.status.replace(/_/g, ' ')}
+              </span>
+            </div>
+            <div className="flex items-center gap-3 text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5" />
+                {activeOrder.etaMinutes > 0 ? `~${activeOrder.etaMinutes}m` : 'Arriving'}
+              </span>
+              <Link href="/orders" className="text-[var(--brand)] font-semibold hover:underline">
+                Details →
+              </Link>
+            </div>
+          </div>
+          <div className="grid grid-cols-5 gap-1">
+            {ORDER_STAGES.map((stage, i) => {
+              const currentIdx = ORDER_STAGES.indexOf(
+                activeOrder.status as (typeof ORDER_STAGES)[number]
+              );
+              const done = i <= currentIdx;
+              return (
+                <div key={stage} className="flex flex-col gap-1">
+                  <div
+                    className={`h-1.5 rounded-full transition-colors ${
+                      done ? 'bg-[var(--brand)]' : 'bg-[var(--surface-muted)]'
+                    }`}
+                  />
+                  <span className="text-[9px] text-[var(--text-muted)] truncate">
+                    {stage.replace(/_/g, ' ')}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
