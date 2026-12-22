@@ -1,9 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Compass,
+  CreditCard,
   Heart,
   LogIn,
   MessageSquarePlus,
@@ -19,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
+import { apiFetch } from '@/lib/api';
 import { getDishPhoto } from '@/lib/foodImages';
 
 export interface CartSummary {
@@ -60,8 +63,54 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const qc = useQueryClient();
   const [dark, setDark] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'Card' | 'COD'>('UPI');
+
+  const handlePayNow = async () => {
+    if (paying) return;
+    setPayError(null);
+    setPaying(true);
+    try {
+      if (onCheckout) {
+        await onCheckout();
+        return;
+      }
+      const prev = await apiFetch<{
+        confirmation_id: string;
+        total_inr: number;
+        requires_high_value_confirmation: boolean;
+      }>('/api/orders/preview', { method: 'POST', body: '{}' });
+
+      let highValConfirmed = false;
+      if (prev.requires_high_value_confirmation) {
+        if (!window.confirm(`Order total is ₹${prev.total_inr} (above ₹2,000). Confirm payment?`)) {
+          return;
+        }
+        highValConfirmed = true;
+      }
+
+      await apiFetch('/api/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          confirmation_id: prev.confirmation_id,
+          high_value_confirmed: highValConfirmed,
+        }),
+      });
+      await qc.invalidateQueries({ queryKey: ['cart'] });
+      await qc.invalidateQueries({ queryKey: ['orders'] });
+      setMobileCartOpen(false);
+      router.push('/orders');
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : 'Payment failed');
+    } finally {
+      setPaying(false);
+    }
+  };
 
   const toggleTheme = () => {
     setDark((d) => {
@@ -185,14 +234,37 @@ export function AppShell({
               </div>
             )}
 
-            {onCheckout && (
+            <div className="pt-1">
+              <div className="flex gap-1 mb-2">
+                {(['UPI', 'Card', 'COD'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setPaymentMethod(m)}
+                    className={`flex-1 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition ${
+                      paymentMethod === m
+                        ? 'border-[var(--brand)] bg-[var(--brand)]/10 text-[var(--brand)]'
+                        : 'border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+              {payError && (
+                <div className="mb-1.5 text-[11px] text-red-500 font-medium">{payError}</div>
+              )}
               <button
-                onClick={onCheckout}
-                className="w-full mt-2 py-2.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white font-semibold text-sm transition cursor-pointer"
+                onClick={handlePayNow}
+                disabled={paying}
+                className="w-full py-2.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] disabled:opacity-50 text-white font-semibold text-sm transition cursor-pointer flex items-center justify-center gap-1.5"
               >
-                Preview & Place Order
+                <CreditCard className="w-4 h-4" />
+                {paying
+                  ? 'Processing Payment...'
+                  : `Pay Now (${paymentMethod}) • ₹${cart.totalInr}`}
               </button>
-            )}
+            </div>
           </div>
         </>
       )}
