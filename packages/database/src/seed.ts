@@ -268,7 +268,8 @@ export async function seedDatabase(options?: { force?: boolean; rootDir?: string
 
 const isDirect = process.argv[1]?.includes('seed');
 if (isDirect) {
-  seedDatabase({ force: true })
+  const force = process.argv.includes('--force');
+  seedDatabase({ force })
     .then((res) => {
       console.log('Seeded database:', res);
       process.exit(0);
