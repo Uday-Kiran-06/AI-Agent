@@ -41,7 +41,6 @@ const CUISINE_IMAGES: Record<string, string[]> = {
   ],
   Desserts: [
     'https://images.unsplash.com/photo-1551024506-0bccd828d307?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1666190094762-2f3e60873c02?auto=format&fit=crop&w=700&q=80',
     'https://images.unsplash.com/photo-1563805042-7684c019e1cb?auto=format&fit=crop&w=700&q=80',
   ],
   Burgers: [
@@ -176,7 +175,8 @@ const DISH_KEYWORD_IMAGES: Array<[string, string[]]> = [
     'https://images.unsplash.com/photo-1551024506-0bccd828d307?auto=format&fit=crop&w=400&q=80',
   ]],
   ['gulab jamun', [
-    'https://images.unsplash.com/photo-1666190094762-2f3e60873c02?auto=format&fit=crop&w=400&q=80',
+    'https://images.unsplash.com/photo-1551024506-0bccd828d307?auto=format&fit=crop&w=400&q=80',
+    'https://images.unsplash.com/photo-1563805042-7684c019e1cb?auto=format&fit=crop&w=400&q=80',
   ]],
 ];
 
