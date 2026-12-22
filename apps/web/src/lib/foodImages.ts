@@ -186,12 +186,24 @@ const DEFAULT_FOOD_IMAGES = [
   'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=600&q=80',
 ];
 
-function hashPick(key: string, pool: string[]): string {
+const ALL_CURATED_FOOD_IMAGES: string[] = Array.from(
+  new Set([
+    ...Object.values(CUISINE_IMAGES).flat(),
+    ...DISH_KEYWORD_IMAGES.flatMap(([, urls]) => urls),
+    ...DEFAULT_FOOD_IMAGES,
+  ])
+);
+
+function hashCode(key: string): number {
   let h = 0;
   for (let i = 0; i < key.length; i++) {
     h = (h * 31 + key.charCodeAt(i)) >>> 0;
   }
-  return pool[h % pool.length];
+  return h;
+}
+
+function hashPick(key: string, pool: string[]): string {
+  return pool[hashCode(key) % pool.length];
 }
 
 export function getRestaurantPhoto(cuisine: string, seed = ''): string {
@@ -199,13 +211,61 @@ export function getRestaurantPhoto(cuisine: string, seed = ''): string {
   return hashPick(seed || cuisine, pool);
 }
 
-export function getDishPhoto(dishName: string, cuisine?: string): string {
+export function getDishPhoto(dishName: string, cuisine?: string, seed = ''): string {
   const lower = dishName.toLowerCase();
+  const key = seed ? `${lower}_${seed}` : lower;
   for (const [kw, pool] of DISH_KEYWORD_IMAGES) {
     if (lower.includes(kw)) {
-      return hashPick(lower, pool);
+      return hashPick(key, pool);
     }
   }
   const pool = (cuisine && CUISINE_IMAGES[cuisine]) || DEFAULT_FOOD_IMAGES;
-  return hashPick(lower, pool);
+  return hashPick(key, pool);
+}
+
+/**
+ * Assigns a distinct photo URL to every dish on a menu (zero duplicates on the same menu
+ * as long as menu size <= ALL_CURATED_FOOD_IMAGES.length).
+ */
+export function getUniqueMenuDishPhotos(
+  dishes: Array<{ id: string; name: string }>,
+  cuisine?: string
+): Record<string, string> {
+  const used = new Set<string>();
+  const result: Record<string, string> = {};
+
+  for (const dish of dishes) {
+    const lower = dish.name.toLowerCase();
+    const key = `${lower}_${dish.id}`;
+    const candidatePools: string[][] = [];
+
+    for (const [kw, pool] of DISH_KEYWORD_IMAGES) {
+      if (lower.includes(kw)) {
+        candidatePools.push(pool);
+      }
+    }
+    if (cuisine && CUISINE_IMAGES[cuisine]) {
+      candidatePools.push(CUISINE_IMAGES[cuisine]);
+    }
+    candidatePools.push(ALL_CURATED_FOOD_IMAGES);
+
+    let chosen: string | undefined;
+    for (const pool of candidatePools) {
+      const start = hashCode(key) % pool.length;
+      for (let offset = 0; offset < pool.length; offset++) {
+        const url = pool[(start + offset) % pool.length];
+        if (!used.has(url)) {
+          chosen = url;
+          break;
+        }
+      }
+      if (chosen) break;
+    }
+
+    const finalUrl = chosen ?? getDishPhoto(dish.name, cuisine, dish.id);
+    used.add(finalUrl);
+    result[dish.id] = finalUrl;
+  }
+
+  return result;
 }

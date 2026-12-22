@@ -7,7 +7,7 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { AppShell, type CartSummary } from '@/components/AppShell';
 import { apiFetch, getStoredToken } from '@/lib/api';
-import { getDishPhoto, getRestaurantPhoto } from '@/lib/foodImages';
+import { getDishPhoto, getRestaurantPhoto, getUniqueMenuDishPhotos } from '@/lib/foodImages';
 
 interface MenuResponse {
   restaurant: {
@@ -109,14 +109,18 @@ export default function RestaurantMenuPage() {
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
-        {data?.dishes.map((d) => (
+        {(() => {
+          const dishPhotos = data
+            ? getUniqueMenuDishPhotos(data.dishes, data.restaurant.cuisine)
+            : {};
+          return data?.dishes.map((d) => (
           <div
             key={d.id}
             className="p-3.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-between gap-3"
           >
             <div className="flex items-center gap-3 min-w-0">
               <img
-                src={getDishPhoto(d.name, data.restaurant.cuisine)}
+                src={dishPhotos[d.id] || getDishPhoto(d.name, data.restaurant.cuisine, d.id)}
                 alt={d.name}
                 className="w-16 h-16 rounded-xl object-cover shrink-0 border border-[var(--border)]"
                 loading="lazy"
@@ -151,7 +155,8 @@ export default function RestaurantMenuPage() {
               + Add
             </button>
           </div>
-        ))}
+        ));
+        })()}
       </div>
     </AppShell>
   );
