@@ -66,8 +66,8 @@ export async function seedDatabase(options?: { force?: boolean; rootDir?: string
   const rootDir = options?.rootDir ?? path.resolve(process.cwd(), '../..');
 
   const existingCount = await prisma.restaurant.count();
-  if (existingCount > 0 && !options?.force) {
-    const dishCount = await prisma.menuItem.count();
+  const dishCount = await prisma.menuItem.count();
+  if (existingCount > 0 && dishCount > 0 && !options?.force) {
     return { source: 'fixtures', restaurantsSeeded: existingCount, dishesSeeded: dishCount };
   }
 
